@@ -101,7 +101,6 @@ int main(void)
   uint32_t last_change_ms = HAL_GetTick();
   GPIO_PinState prev_raw = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
   GPIO_PinState stable_state = prev_raw;
-  GPIO_PinState prev_stable_state = prev_raw;
 
   uint32_t debounce_ms = 30U;
   while (1)
@@ -120,16 +119,18 @@ int main(void)
 
 	if((now_ms - last_change_ms) >= debounce_ms && stable_state != raw)
 	{
-		prev_stable_state = stable_state;
+		GPIO_PinState prev = stable_state;
 		stable_state = raw;
-		if(prev_stable_state == GPIO_PIN_SET && stable_state == GPIO_PIN_RESET)
+
+		if(prev == GPIO_PIN_SET && stable_state == GPIO_PIN_RESET)
 			blink_speed_interval /= 2U;
+
+		if(blink_speed_interval <= 100U)
+		{
+			blink_speed_interval = 100U;
+		}
 	}
 
-	if(blink_speed_interval <= 100U)
-	{
-		blink_speed_interval = 100U;
-	}
 
 	if(now_ms - last_toggle_ms >= blink_speed_interval)
 	{
