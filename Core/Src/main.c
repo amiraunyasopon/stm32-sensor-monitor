@@ -21,7 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -95,6 +95,11 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  uint32_t last_log_ms = HAL_GetTick();
+  uint32_t log_interval_ms = 1000U;
+  uint32_t counter = 0U;
+
+
   uint32_t last_toggle_ms = HAL_GetTick();
   uint32_t blink_speed_interval = 5000U;
 
@@ -108,6 +113,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+
 	uint32_t now_ms = HAL_GetTick();
 
 	GPIO_PinState raw = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
@@ -136,6 +142,23 @@ int main(void)
 	{
 		last_toggle_ms = now_ms;
 		HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
+	}
+
+	if((now_ms - last_log_ms) >= log_interval_ms)
+	{
+		last_log_ms = now_ms;
+		char tx_buf[64];
+		int len = snprintf(
+					tx_buf,
+					sizeof(tx_buf),
+					"cnt=%lu interval=%lu\r\n",
+					(unsigned long)counter++,
+					(unsigned long)blink_speed_interval);
+		if(len > 0)
+		{
+			uint16_t tx_len = (len < (int)sizeof(tx_buf)) ? (uint16_t)len : (uint16_t)(sizeof(tx_buf) - 1U);
+			HAL_UART_Transmit(&huart2, (uint8_t *)tx_buf, tx_len, 50U);
+		}
 	}
   }
   /* USER CODE END 3 */
