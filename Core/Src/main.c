@@ -95,23 +95,47 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  uint32_t last_toggle_ms = HAL_GetTick();
+  uint32_t blink_speed_interval = 5000U;
+
+  uint32_t last_change_ms = HAL_GetTick();
+  GPIO_PinState prev_raw = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
+  GPIO_PinState stable_state = prev_raw;
+  GPIO_PinState prev_stable_state = prev_raw;
+
+  uint32_t debounce_ms = 30U;
   while (1)
   {
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    if (HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == GPIO_PIN_RESET)
-    {
-        HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
-        char msg[] = "pressed\r\n";
-        HAL_UART_Transmit(&huart2, (uint8_t *)msg, sizeof(msg) - 1, 100);
-        HAL_Delay(100);
-    }
-    else
-    {
-        HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
-        HAL_Delay(500);
-    }
+	uint32_t now_ms = HAL_GetTick();
+
+	GPIO_PinState raw = HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin);
+	if(raw != prev_raw)
+	{
+		last_change_ms = now_ms;
+		prev_raw = raw;
+	}
+
+	if((now_ms - last_change_ms) >= debounce_ms && stable_state != raw)
+	{
+		prev_stable_state = stable_state;
+		stable_state = raw;
+		if(prev_stable_state == GPIO_PIN_SET && stable_state == GPIO_PIN_RESET)
+			blink_speed_interval /= 2U;
+	}
+
+	if(blink_speed_interval <= 100U)
+	{
+		blink_speed_interval = 100U;
+	}
+
+	if(now_ms - last_toggle_ms >= blink_speed_interval)
+	{
+		last_toggle_ms = now_ms;
+		HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
+	}
   }
   /* USER CODE END 3 */
 }
