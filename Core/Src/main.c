@@ -47,6 +47,8 @@ UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 
+volatile uint8_t tick_flag = 0;
+
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -187,6 +189,13 @@ int main(void)
 
 		pwm_duty = (uint32_t)next_duty;
 		__HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, pwm_duty);
+	}
+
+	if(tick_flag)
+	{
+		tick_flag = 0;
+		char msg[] = "tick\r\n";
+		HAL_UART_Transmit(&huart2, (uint8_t *)msg, sizeof(msg), 50U);
 	}
   }
   /* USER CODE END 3 */
@@ -402,6 +411,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM2) {
         HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
+        tick_flag = 1;
     }
 }
 /* USER CODE END 4 */
