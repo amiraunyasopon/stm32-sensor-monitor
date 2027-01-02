@@ -40,13 +40,17 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
+ADC_HandleTypeDef hadc1;
+
 TIM_HandleTypeDef htim2;
+TIM_HandleTypeDef htim3;
 
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
 
-volatile uint8_t tick_flag = 0;
+volatile uint16_t adc_latest = 0;  // newest ADC reading
+volatile uint8_t adc_ready = 0;    // 1 when a new reading arrives
 
 /* USER CODE END PV */
 
@@ -55,6 +59,8 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_USART2_UART_Init(void);
 static void MX_TIM2_Init(void);
+static void MX_ADC1_Init(void);
+static void MX_TIM3_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -95,8 +101,16 @@ int main(void)
   MX_GPIO_Init();
   MX_USART2_UART_Init();
   MX_TIM2_Init();
+  MX_ADC1_Init();
+  MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_Base_Start_IT(&htim2);
+
+  // Arm the ADC first, then start the timer that triggers it
+  if(HAL_ADC_Start_IT(&hadc1) != HAL_OK)
+	  Error_Handler();
+  if(HAL_TIM_Base_Start(&htim3) != HAL_OK)
+	  Error_Handler();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -104,9 +118,6 @@ int main(void)
   uint32_t t0 = HAL_GetTick(); // startup tick
 
 
-  uint32_t last_log_ms = t0;
-  uint32_t log_interval_ms = 1000U;
-  uint32_t counter = 0U;
 
 
   uint32_t blink_speed_interval = 500U;
@@ -146,28 +157,24 @@ int main(void)
 		__HAL_TIM_SET_AUTORELOAD(&htim2, blink_speed_interval - 1U);
 	}
 
-	if((now_ms - last_log_ms) >= log_interval_ms)
+	if(adc_ready)
 	{
-		last_log_ms = now_ms;
+		adc_ready = 0;
+		uint32_t adc_counts = adc_latest;
+		uint32_t adc_mv = adc_counts * 3300U / 4095U;
+
 		char tx_buf[64];
 		int len = snprintf(
 					tx_buf,
 					sizeof(tx_buf),
-					"cnt=%lu interval=%lu\r\n",
-					(unsigned long)counter++,
-					(unsigned long)blink_speed_interval);
+					"adc=%lu mv=%lu\r\n",
+					(unsigned long)adc_counts,
+					(unsigned long)adc_mv);
 		if(len > 0)
 		{
 			uint16_t tx_len = (len < (int)sizeof(tx_buf)) ? (uint16_t)len : (uint16_t)(sizeof(tx_buf) - 1U);
 			HAL_UART_Transmit(&huart2, (uint8_t *)tx_buf, tx_len, 50U);
 		}
-	}
-
-	if(tick_flag)
-	{
-		tick_flag = 0;
-		char msg[] = "tick\r\n";
-		HAL_UART_Transmit(&huart2, (uint8_t *)msg, sizeof(msg), 50U);
 	}
   }
   /* USER CODE END 3 */
@@ -215,6 +222,58 @@ void SystemClock_Config(void)
 }
 
 /**
+  * @brief ADC1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_ADC1_Init(void)
+{
+
+  /* USER CODE BEGIN ADC1_Init 0 */
+
+  /* USER CODE END ADC1_Init 0 */
+
+  ADC_ChannelConfTypeDef sConfig = {0};
+
+  /* USER CODE BEGIN ADC1_Init 1 */
+
+  /* USER CODE END ADC1_Init 1 */
+
+  /** Configure the global features of the ADC (Clock, Resolution, Data Alignment and number of conversion)
+  */
+  hadc1.Instance = ADC1;
+  hadc1.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV2;
+  hadc1.Init.Resolution = ADC_RESOLUTION_12B;
+  hadc1.Init.ScanConvMode = DISABLE;
+  hadc1.Init.ContinuousConvMode = DISABLE;
+  hadc1.Init.DiscontinuousConvMode = DISABLE;
+  hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;
+  hadc1.Init.ExternalTrigConv = ADC_EXTERNALTRIGCONV_T3_TRGO;
+  hadc1.Init.DataAlign = ADC_DATAALIGN_RIGHT;
+  hadc1.Init.NbrOfConversion = 1;
+  hadc1.Init.DMAContinuousRequests = DISABLE;
+  hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
+  if (HAL_ADC_Init(&hadc1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+
+  /** Configure for the selected ADC regular channel its corresponding rank in the sequencer and its sample time.
+  */
+  sConfig.Channel = ADC_CHANNEL_0;
+  sConfig.Rank = 1;
+  sConfig.SamplingTime = ADC_SAMPLETIME_84CYCLES;
+  if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN ADC1_Init 2 */
+
+  /* USER CODE END ADC1_Init 2 */
+
+}
+
+/**
   * @brief TIM2 Initialization Function
   * @param None
   * @retval None
@@ -256,6 +315,51 @@ static void MX_TIM2_Init(void)
   /* USER CODE BEGIN TIM2_Init 2 */
 
   /* USER CODE END TIM2_Init 2 */
+
+}
+
+/**
+  * @brief TIM3 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM3_Init(void)
+{
+
+  /* USER CODE BEGIN TIM3_Init 0 */
+
+  /* USER CODE END TIM3_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+
+  /* USER CODE BEGIN TIM3_Init 1 */
+
+  /* USER CODE END TIM3_Init 1 */
+  htim3.Instance = TIM3;
+  htim3.Init.Prescaler = 15999;
+  htim3.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim3.Init.Period = 99;
+  htim3.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim3.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim3, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_UPDATE;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim3, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM3_Init 2 */
+
+  /* USER CODE END TIM3_Init 2 */
 
 }
 
@@ -334,7 +438,15 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM2) {
         HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
-        tick_flag = 1;
+    }
+}
+
+// Runs each time a TIM3-triggered conversion finishes
+void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
+{
+    if (hadc->Instance == ADC1) {
+        adc_latest = (uint16_t)HAL_ADC_GetValue(hadc);
+        adc_ready = 1;
     }
 }
 /* USER CODE END 4 */
