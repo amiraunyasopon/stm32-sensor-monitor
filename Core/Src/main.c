@@ -186,6 +186,16 @@ int main(void)
 		uint32_t adc_counts = adc_latest;
 		uint32_t adc_mv = adc_counts * 3300U / 4095U;
 
+		char line[22];
+		OLED_Clear();
+		snprintf(line, sizeof line, "ADC: %lu", (unsigned long)adc_counts);
+		OLED_DrawString(0, 0, line);
+		snprintf(line, sizeof line, "%lu mV", (unsigned long)adc_mv);
+		OLED_DrawString(0, 2, line);
+
+		if (OLED_Update() != HAL_OK)
+		    HAL_UART_Transmit(&huart2, (uint8_t *)"OLED ERR\r\n", 10, 50);
+
 		char tx_buf[64];
 		int len = snprintf(
 					tx_buf,

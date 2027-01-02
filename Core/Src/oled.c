@@ -1,13 +1,63 @@
 #include "oled.h"
+#include <string.h>
 
-static I2C_HandleTypeDef *bus;   // set later by OLED_Init
+#define OLED_WIDTH  128
+#define OLED_PAGES  8
+
+static I2C_HandleTypeDef *bus;                          // set by OLED_Init
+static uint8_t framebuffer[OLED_WIDTH * OLED_PAGES];    // 1 bit per pixel
+
+// 5x7 font: 5 columns per character, bit 0 is the top pixel
+static const char font_chars[] = " -.:0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZm";
+static const uint8_t font[][5] = {
+    {0x00,0x00,0x00,0x00,0x00}, // space
+    {0x08,0x08,0x08,0x08,0x08}, // -
+    {0x00,0x60,0x60,0x00,0x00}, // .
+    {0x00,0x36,0x36,0x00,0x00}, // :
+    {0x3E,0x51,0x49,0x45,0x3E}, // 0
+    {0x00,0x42,0x7F,0x40,0x00}, // 1
+    {0x42,0x61,0x51,0x49,0x46}, // 2
+    {0x21,0x41,0x45,0x4B,0x31}, // 3
+    {0x18,0x14,0x12,0x7F,0x10}, // 4
+    {0x27,0x45,0x45,0x45,0x39}, // 5
+    {0x3C,0x4A,0x49,0x49,0x30}, // 6
+    {0x01,0x71,0x09,0x05,0x03}, // 7
+    {0x36,0x49,0x49,0x49,0x36}, // 8
+    {0x06,0x49,0x49,0x29,0x1E}, // 9
+    {0x7E,0x11,0x11,0x11,0x7E}, // A
+    {0x7F,0x49,0x49,0x49,0x36}, // B
+    {0x3E,0x41,0x41,0x41,0x22}, // C
+    {0x7F,0x41,0x41,0x22,0x1C}, // D
+    {0x7F,0x49,0x49,0x49,0x41}, // E
+    {0x7F,0x09,0x09,0x09,0x01}, // F
+    {0x3E,0x41,0x49,0x49,0x7A}, // G
+    {0x7F,0x08,0x08,0x08,0x7F}, // H
+    {0x00,0x41,0x7F,0x41,0x00}, // I
+    {0x20,0x40,0x41,0x3F,0x01}, // J
+    {0x7F,0x08,0x14,0x22,0x41}, // K
+    {0x7F,0x40,0x40,0x40,0x40}, // L
+    {0x7F,0x02,0x0C,0x02,0x7F}, // M
+    {0x7F,0x04,0x08,0x10,0x7F}, // N
+    {0x3E,0x41,0x41,0x41,0x3E}, // O
+    {0x7F,0x09,0x09,0x09,0x06}, // P
+    {0x3E,0x41,0x51,0x21,0x5E}, // Q
+    {0x7F,0x09,0x19,0x29,0x46}, // R
+    {0x46,0x49,0x49,0x49,0x31}, // S
+    {0x01,0x01,0x7F,0x01,0x01}, // T
+    {0x3F,0x40,0x40,0x40,0x3F}, // U
+    {0x1F,0x20,0x40,0x20,0x1F}, // V
+    {0x3F,0x40,0x38,0x40,0x3F}, // W
+    {0x63,0x14,0x08,0x14,0x63}, // X
+    {0x07,0x08,0x70,0x08,0x07}, // Y
+    {0x61,0x51,0x49,0x45,0x43}, // Z
+    {0x7C,0x04,0x18,0x04,0x78}, // m
+};
 
 static HAL_StatusTypeDef oled_cmd(uint8_t cmd)
 {
     return HAL_I2C_Mem_Write(bus, OLED_ADDR,
-                             0x00, I2C_MEMADD_SIZE_8BIT,  // 0x00 = "command follows"
-                             &cmd, 1,                     // send one byte
-                             10);                         // give up after 10 ms
+                             0x00, I2C_MEMADD_SIZE_8BIT,  // 0x00 = command follows
+                             &cmd, 1, 10);
 }
 
 HAL_StatusTypeDef OLED_Init(I2C_HandleTypeDef *hi2c)
@@ -18,7 +68,7 @@ HAL_StatusTypeDef OLED_Init(I2C_HandleTypeDef *hi2c)
         0xA8, 0x3F,  // 64 rows
         0xD3, 0x00,  // no vertical offset
         0x40,        // start at line 0
-        0x8D, 0x14,  // charge pump on (powers the pixels)
+        0x8D, 0x14,  // charge pump on
         0x20, 0x00,  // horizontal addressing mode
         0xA1,        // flip left-right
         0xC8,        // flip top-bottom
@@ -26,8 +76,8 @@ HAL_StatusTypeDef OLED_Init(I2C_HandleTypeDef *hi2c)
         0x81, 0xCF,  // contrast
         0xD9, 0xF1,  // pre-charge timing
         0xDB, 0x40,  // voltage level for "off" rows
-        0xA4,        // show what's in screen memory
-        0xA6,        // normal, not inverted
+        0xA4,        // show screen memory
+        0xA6,        // not inverted
         0xAF         // display on
     };
 
@@ -38,7 +88,55 @@ HAL_StatusTypeDef OLED_Init(I2C_HandleTypeDef *hi2c)
     {
         HAL_StatusTypeDef status = oled_cmd(setup[i]);
         if (status != HAL_OK)
-            return status;   // stop at the first failure
+            return status;
     }
     return HAL_OK;
+}
+
+void OLED_Clear(void)
+{
+    memset(framebuffer, 0x00, sizeof framebuffer);
+}
+
+void OLED_Fill(void)
+{
+    memset(framebuffer, 0xFF, sizeof framebuffer);
+}
+
+// x is in pixels (0-127), page is the text row (0-7)
+void OLED_DrawString(uint8_t x, uint8_t page, const char *s)
+{
+    if (page >= OLED_PAGES)
+        return;
+
+    // each character is 5 columns plus 1 blank column
+    for (uint32_t col = x; *s != '\0' && col + 6 <= OLED_WIDTH; s++, col += 6)
+    {
+        const char *match = strchr(font_chars, *s);
+        uint32_t glyph = match ? (uint32_t)(match - font_chars) : 0;  // unknown = space
+        uint8_t *dest = &framebuffer[page * OLED_WIDTH + col];
+
+        memcpy(dest, font[glyph], 5);
+        dest[5] = 0x00;
+    }
+}
+
+HAL_StatusTypeDef OLED_Update(void)
+{
+    // point the screen back at the top-left corner
+    static const uint8_t window[] = {
+        0x21, 0, OLED_WIDTH - 1,   // columns 0-127
+        0x22, 0, OLED_PAGES - 1    // pages 0-7
+    };
+
+    for (uint32_t i = 0; i < sizeof window; i++)
+    {
+        HAL_StatusTypeDef status = oled_cmd(window[i]);
+        if (status != HAL_OK)
+            return status;
+    }
+
+    return HAL_I2C_Mem_Write(bus, OLED_ADDR,
+                             0x40, I2C_MEMADD_SIZE_8BIT,  // 0x40 = pixel data follows
+                             framebuffer, sizeof framebuffer, 100);
 }
